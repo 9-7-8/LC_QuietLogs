@@ -1,49 +1,51 @@
-# Quiet Logs (Lethal Company mod)
+# Quiet Logs
 
-Mutes the game's own debug spam from the puma (`PumaAI`) and the hoarding bug (`HoarderBugAI`'s "Setting target object and going towards it."). Warnings, errors and other mods' lines are never touched. Client-side; BepInEx 5; GUID `nine78.quietlogs`. The Thunderstore page text is in [release/README.md](release/README.md).
+**Your log, without the puma's running commentary.**
 
-## Why
-In a v81 play session the puma wrote over 140,000 debug lines in ten minutes ("Get end target tree", "tree N distance", "Set puma tree mode to idle", ...), and hoarding bugs that couldn't reach an item wrote "HoarderBug(Clone): Setting target object and going towards it." thousands of times. These are plain `Debug.Log` lines left in the game's code; they slow logging and bury real problems. The owner asked for exactly these lines to be muted.
+The game's puma writes a debug line for almost everything it thinks: every tree it looks at, every distance it measures,
+every time it settles in a tree. In one play session that was over 140,000 lines in ten minutes. The hoarding bug adds
+"Setting target object and going towards it." each time it picks an item, again and again when it can't reach one.
 
-Existing mods didn't fit. LogNeuter can't mute `Debug.Log(message, context)` calls: it has no two-argument replacement, so 27 of the puma's lines got through. LogSpamFilter has no settings and filters every log line against a fixed list, which also hides real warnings and errors (the puma's own error among them) and short lines from any mod.
+Quiet Logs mutes those lines and nothing else, so the log is small again and the lines that matter are easy to find.
 
-## How it works
-One file of logic, [src/QuietLogs/Plugin.cs](src/QuietLogs/Plugin.cs):
+## What you get
 
-- At startup, `Mute.Apply` walks every method of `PumaAI`, and of its nested types (lambdas, coroutines), that has a body, and reads its IL (`PatchProcessor.ReadMethodBody`). Each method that calls `UnityEngine.Debug.Log(object)` or `Debug.Log(object, UnityEngine.Object)` gets a Harmony transpiler. For the hoarding bug, only `HoarderBugAI.SetGoTowardsTargetObject` is patched.
-- The transpiler swaps the target of each of those calls for one of ours (`Mute.Puma1/Puma2`, `Mute.Hoarder1/Hoarder2`). It keeps the same instruction, so its labels and exception blocks stay. Ours writes the line only when its setting is off, so the settings work live.
-- Every other `Debug` call is left alone: `LogWarning`, `LogError`, `LogException`, `LogFormat`, `DrawLine`, `DrawRay`. So is everything else in the method.
-- The transpilers run at `Priority.First`, before any other mod's transpiler on the same method. A `Debug.Log` another mod adds there is never muted. Prefixes and postfixes from other mods are unaffected.
-- The log at startup names each patched method and how many calls it muted, then the totals. It warns if the totals differ from v81's (116 puma calls in 27 methods; 1 hoarding bug call), so a game update that moves the lines shows up.
+- **The puma is muted:** every plain debug line it writes, such as "Get end target tree", "tree 3 distance" and
+  "Set puma tree mode to idle".
+- **The hoarding bug is muted:** only "Setting target object and going towards it."
+- **Warnings and errors stay**, from the puma, the hoarding bug or anything else.
+- **Other mods' lines stay**, including lines another mod adds to these creatures.
+- **The creatures behave the same.** Only the writing of the line is skipped.
 
-### Patched methods (v81)
-`PumaAI`: RemoveTree 1, Start 3, GetTargetTree 3, GetEndTargetTree 9, ChooseTargetTree 4, DoAIInterval 4, ChooseClosestNodeToPlayer 1, ChooseClosestNodeToPositionPuma 6, PathIsIntersectedByLineOfSightPuma 4, StartLeapToTree 20, StartTreeDropOnLocalClient 7, StartTreeClimbRpc 1, StartTreeClimbOnLocalClient 7, DetectNoise 7, PingAttention 1, PingPumaAttentionRpc 1, IsPlayerThreatening 1, UpdatePlayerKnowledge 1, Update 21, AnimationEventA 1, CalculateAnimationDirection 1, SyncMovementVelocityRpc 1, SyncStalkingFrozenRpc 2, SyncStalkingChargeRpc 1, SyncHidingQuicklyRpc 1, RunTreeMode 6, EndDroppingDownAnimationOnLocalClient 1 (116 in all).
-`HoarderBugAI`: SetGoTowardsTargetObject 1.
+## What it needs
 
-These counts were read from the v81 `Assembly-CSharp.dll` IL before writing the mod. The mod finds them itself at run time; nothing is hard-coded except the two totals it compares against.
+- Lethal Company v81 and BepInEx 5.
+- Client-side: it only changes your own log. Other players don't need it.
+- Works with [LethalConfig](https://thunderstore.io/c/lethal-company/p/AinaVT/LethalConfig/) (settings in game). Not required.
 
 ## Settings
-`BepInEx/config/nine78.quietlogs.cfg`, section `[General]`. Both are on by default and live. LethalConfig (soft dependency) shows them.
 
-| Key | Default | What |
-|---|---|---|
-| `MutePuma` | true | Mute `PumaAI`'s `Debug.Log` lines |
-| `MuteHoarderBug` | true | Mute `HoarderBugAI.SetGoTowardsTargetObject`'s line |
+In `BepInEx/config/nine78.quietlogs.cfg`, or in LethalConfig's menu in game. Both are on by default and take effect at once.
 
-## Multiplayer
-Client-side only: each player's own log. Nothing is sent over the network, and nothing about the creatures' behaviour changes. The message text is still built, and only the writing is skipped.
+| Setting | What it does |
+|---|---|
+| `MutePuma` | Mutes the puma's debug lines |
+| `MuteHoarderBug` | Mutes the hoarding bug's "Setting target object" line |
 
-## Building
-`dotnet build -c Release src/QuietLogs`. Point `GameManaged`, `Profile` (a BepInEx profile, for `BepInEx.dll` and `0Harmony.dll`) and `LethalConfigDll` at your files with `-p:` or a git-ignored `src/QuietLogs/QuietLogs.csproj.user`. Add `PathMap` so no local path ends up in the DLL. `python -I tools/package_release.py` builds and makes the Thunderstore zip. `python -I tools/make_icon.py` draws the icon.
+## Install
+
+With a mod manager, or unzip the release into the game folder so the DLL lands in `BepInEx/plugins/QuietLogs`.
+
+## Known limits
+
+It is made for v81. If a game update moves these lines, the mod says so in the log at startup.
 
 ## Testing
-0.1.0 builds, and its call counts match the v81 IL. **It has not been run in the game yet.**
 
-The planned check:
-1. In a light profile with Blame Finder, read the startup lines: "Puma: 116 debug lines muted in 27 methods (v81 has 116)" and "Hoarding bug: 1 debug line muted in SetGoTowardsTargetObject (v81 has 1)", with no "Couldn't patch" or "isn't what this was made for" warnings.
-2. On a moon with a puma, and with a hoarding bug near an item it can't reach, the log has no puma debug lines and no "Setting target object" lines.
-3. Turning `MutePuma` off in LethalConfig brings the puma lines back at once.
-4. No new errors appear.
+It builds, and the lines it finds match the v81 game code. It has not been run in the game yet.
 
 ## Licence
-GPL-3.0 (see [LICENSE](LICENSE)).
+
+GPL-3.0 ([LICENSE](https://github.com/9-7-8/LC_QuietLogs/blob/HEAD/LICENSE)).
+
+Developer notes: [DEVELOPERS.md](https://github.com/9-7-8/LC_QuietLogs/blob/HEAD/DEVELOPERS.md).
